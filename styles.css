@@ -88,6 +88,21 @@
   .handle{fill:var(--accent2);stroke:#fff;stroke-width:1.5;opacity:0;cursor:crosshair;transition:opacity .1s}
   .node:hover .handle,.node.sel .handle{opacity:.95}
   .node.droptarget .shape{stroke:var(--accent2)!important;stroke-width:3.5!important}
+  /* connect handle on group / container boxes (drag to start a flow line) */
+  .conn-handle{stroke:#fff;stroke-width:1.5;opacity:0;cursor:crosshair;transition:opacity .1s;pointer-events:none}
+  .subgraph .conn-handle{fill:var(--accent2)}
+  .subgraph:hover .conn-handle,.subgraph.sel .conn-handle,
+  .container:hover .conn-handle,.container.sel .conn-handle{opacity:.95;pointer-events:all}
+  .container .conn-handle{fill:var(--accent2)}
+  .subgraph.droptarget rect,.container.droptarget .cont-body{stroke:var(--accent2)!important;stroke-width:3!important;stroke-dasharray:none!important}
+  /* sticky-note memos */
+  .note{cursor:grab}
+  .note .note-bg{stroke:#00000022;stroke-width:1}
+  .note.sel .note-bg{stroke:var(--accent2);stroke-width:2.5}
+  .note text{pointer-events:none;font-family:sans-serif;font-size:14px}
+  #noteInput{position:absolute;display:none;z-index:60;font:14px/1.45 sans-serif;
+    padding:8px 10px;border:2px solid var(--accent2);border-radius:8px;
+    background:#fde68a;color:#3a2f00;resize:none;box-shadow:0 8px 24px #0008;outline:none;overflow:hidden}
   /* subgraph container */
   .subgraph{cursor:grab}
   /* fill/stroke color are set per-group as attributes (see renderGroups) so they can be customized */

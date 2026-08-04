@@ -148,6 +148,8 @@
     });
     (typeof containers!=="undefined"?containers:[]).forEach(c=>{
       minX=Math.min(minX,c.x);minY=Math.min(minY,c.y);maxX=Math.max(maxX,c.x+c.w);maxY=Math.max(maxY,c.y+c.h);});
+    (typeof notes!=="undefined"?notes:[]).forEach(n=>{const h=n._h||40;
+      minX=Math.min(minX,n.x);minY=Math.min(minY,n.y);maxX=Math.max(maxX,n.x+n.w);maxY=Math.max(maxY,n.y+h);});
     return {minX,minY,maxX,maxY};
   }
   function fitView(){
@@ -167,8 +169,10 @@
   let edges=[]; // {id,from,to,label,line,head,order,tags,el,pathEl,hitEl,textEl,bgEl}
   let subgraphs=[]; // {id,title,nodes:Set,el,rectEl,titleEl}
   let containers=[]; // {id,label,x,y,w,h,color,el,bodyEl,titleBg,titleEl,resizeEl}
-  let nid=0, eid=0, gid=0, cid=0;
+  let notes=[];      // sticky-note memos {id,text,x,y,w,color,el,rectEl,textEl}
+  let nid=0, eid=0, gid=0, cid=0, tid=0;
   let selContainer=null; // selected container id
+  let selNote=null;      // selected memo id
   let connecting=null; // {source, }
   let edgeCurve=false;
   let snapOn=false; const GRID=20;           // grid-snap toggle + spacing
@@ -183,6 +187,10 @@
   // layer for container frames (VPC/Region/…), drawn behind everything
   const gContainers=document.createElementNS(SVGNS,"g");gContainers.setAttribute("id","containers");
   svg.insertBefore(gContainers,gGroups);
+  // layer for memo notes, drawn on top of everything
+  const gNotes=document.createElementNS(SVGNS,"g");gNotes.setAttribute("id","notes-layer");
+  svg.appendChild(gNotes);
+  const NOTE_COLORS=["#fde68a","#fbcfe8","#bbf7d0","#bfdbfe","#fed7aa","#ddd6fe","#e5e7eb"];
   const CONTAINER_PRESETS=[
     {label:"AWS Cloud",color:"#232F3E"},{label:"Region",color:"#00A4A6"},
     {label:"VPC",color:"#8C4FFF"},{label:"Availability Zone",color:"#00A4A6"},
@@ -261,7 +269,17 @@
     const edgeEl=targetEl&&targetEl.closest&&targetEl.closest(".edge");
     const groupEl=targetEl&&targetEl.closest&&targetEl.closest(".subgraph");
     const contEl=targetEl&&targetEl.closest&&targetEl.closest(".container");
+    const noteEl=targetEl&&targetEl.closest&&targetEl.closest(".note");
     let items;
+    if(noteEl){
+      const nt=notes.find(x=>x.el===noteEl);if(nt)selectNote(nt);
+      items=[
+        {label:"메모 편집",action:()=>{if(nt)openNoteEditor(nt);}},
+        {label:"색",swatches:NOTE_COLORS,onPick:hex=>applyNoteColor(hex)},
+        {sep:true},
+        {label:"삭제",danger:true,action:deleteSelected}];
+      openCtx(cx,cy,items);return;
+    }
     if(node){
       if(!selNodes.has(node.id))selectNode(node);
       items=[
@@ -338,6 +356,7 @@
       items=[
         {label:"노드 추가",sub:shapes.map(s=>({label:s[0],action:()=>{const n=addNode(s[1],p.x,p.y);selectNode(n);}}))},
         {label:"컨테이너 추가",sub:CONTAINER_PRESETS.map(pr=>({label:pr.label,action:()=>addContainer(pr,p.x,p.y)}))},
+        {label:"메모 추가",action:()=>addNote(p.x,p.y)},
         {label:"아이콘 패널 열기/닫기",action:toggleIconPanel},
         {label:"화면 맞춤",action:fitView},
         {label:"배경 다크/라이트",action:toggleBg}];
@@ -499,7 +518,8 @@
   }
   function position(n){n.el.setAttribute("transform",`translate(${n.x},${n.y})`);}
   function refreshNode(n){drawShape(n);
-    edges.forEach(e=>{if(e.from===n.id||e.to===n.id)drawEdge(e);});}
+    // node size/shape may change → redraw all edges (also covers group/container endpoints)
+    edges.forEach(drawEdge);}
 
   // point on the node's actual outline in the direction of (tx,ty) — used for the temp connect line
   function edgePoint(n,tx,ty){
@@ -523,9 +543,39 @@
     for(const c of cand){const d=(c[0]-tx)*(c[0]-tx)+(c[1]-ty)*(c[1]-ty);if(d<bd){bd=d;best=c;}}
     return {x:best[0],y:best[1]};
   }
-  // all edges connecting the same unordered node pair, in a stable order (by id)
-  function edgeSiblings(e){return edges.filter(x=>(x.from===e.from&&x.to===e.to)||(x.from===e.to&&x.to===e.from))
+  // ---------- edge endpoints (a node, a group box, or a container box) ----------
+  // computed bounding box of a group as a node-like geom {x,y,w,h,shape} (center-based)
+  function groupGeom(sg){
+    const mem=[...sg.nodes].map(id=>nodes.find(n=>n.id===id)).filter(Boolean);
+    if(!mem.length)return null;
+    let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
+    mem.forEach(n=>{minX=Math.min(minX,n.x-n.w/2);maxX=Math.max(maxX,n.x+n.w/2);
+      minY=Math.min(minY,n.y-n.h/2);maxY=Math.max(maxY,n.y+n.h/2);});
+    const pad=22,titleH=24;                              // must match renderGroups()
+    const x=minX-pad,y=minY-pad-titleH,w=maxX-minX+pad*2,h=maxY-minY+pad*2+titleH;
+    return {x:x+w/2,y:y+h/2,w,h,shape:"rect"};
+  }
+  // resolve an endpoint (kind,id) to a node-like geom, or null if it's gone
+  function endObj(kind,id){
+    if(kind==="group"){const sg=subgraphs.find(g=>g.id===id);return sg?groupGeom(sg):null;}
+    if(kind==="container"){const c=containers.find(x=>x.id===id);
+      return c?{x:c.x+c.w/2,y:c.y+c.h/2,w:c.w,h:c.h,shape:"rect"}:null;}
+    return nodes.find(n=>n.id===id)||null;
+  }
+  function eFrom(e){return endObj(e.fromKind||"node",e.from);}
+  function eTo(e){return endObj(e.toKind||"node",e.to);}
+  // stable key for an endpoint so parallel-edge grouping distinguishes node #1 from group #1
+  function epKey(kind,id){return (kind||"node")[0]+id;}
+  function eFromKey(e){return epKey(e.fromKind,e.from);}
+  function eToKey(e){return epKey(e.toKind,e.to);}
+  // all edges connecting the same unordered endpoint pair, in a stable order (by id)
+  function edgeSiblings(e){const k1=eFromKey(e),k2=eToKey(e);
+    return edges.filter(x=>{const a=eFromKey(x),b=eToKey(x);return (a===k1&&b===k2)||(a===k2&&b===k1);})
     .sort((p,q)=>p.id-q.id);}
+  // drop edges whose endpoint no longer exists (deleted node, dissolved group, removed container)
+  function pruneEdges(){let changed=false;
+    edges=edges.filter(e=>{const ok=eFrom(e)&&eTo(e);if(!ok){if(e.el)e.el.remove();changed=true;}return ok;});
+    return changed;}
   // which axis an anchor point exits on: 'h' for left/right sides, 'v' for top/bottom
   function anchorAxis(n,p){return Math.abs(p.x-n.x)>=Math.abs(p.y-n.y)?"h":"v";}
   // build an orthogonal (right-angle) path through ordered points, inserting one corner per bend.
@@ -550,7 +600,7 @@
   }
   // insert a new waypoint at (x,y) into the segment of edge e nearest that point; returns its index
   function insertWaypointAt(e,x,y){
-    const a=nodes.find(n=>n.id===e.from),b=nodes.find(n=>n.id===e.to);if(!a||!b)return -1;
+    const a=eFrom(e),b=eTo(e);if(!a||!b)return -1;
     const wps=e.waypoints||(e.waypoints=[]);
     const t1=wps.length?wps[0]:{x:b.x,y:b.y},t2=wps.length?wps[wps.length-1]:{x:a.x,y:a.y};
     const p1=anchorPoint(a,t1.x,t1.y),p2=anchorPoint(b,t2.x,t2.y);
@@ -563,7 +613,7 @@
   // points (adjacent pinpoints, or the end nodes) so horizontal/vertical segments snap clean.
   function orthoSnap(e,i,x,y){
     if(!e.ortho)return{x,y};
-    const wps=e.waypoints||[],a=nodes.find(n=>n.id===e.from),b=nodes.find(n=>n.id===e.to);
+    const wps=e.waypoints||[],a=eFrom(e),b=eTo(e);
     const prev=i>0?wps[i-1]:(a?{x:a.x,y:a.y}:null);
     const next=i<wps.length-1?wps[i+1]:(b?{x:b.x,y:b.y}:null);
     const TH=16;let nx=x,ny=y,bx=TH,by=TH;
@@ -582,11 +632,11 @@
   }
   // reference point for a pinpoint's Shift-constraint = its previous route point
   function wpPrev(e,i){const wps=e.waypoints||[];
-    if(i>0)return wps[i-1];const a=nodes.find(n=>n.id===e.from);return a?{x:a.x,y:a.y}:null;}
+    if(i>0)return wps[i-1];const a=eFrom(e);return a?{x:a.x,y:a.y}:null;}
   // merge overlapping pinpoints: drop a pinpoint onto a neighbour (or into an end node)
   // and the redundant point is removed. Returns true if anything changed.
   function dedupeWaypoints(e){
-    const a=nodes.find(n=>n.id===e.from),b=nodes.find(n=>n.id===e.to);
+    const a=eFrom(e),b=eTo(e);
     const wps=e.waypoints||[];let changed=false;
     const inNode=(p,n)=>n&&Math.abs(p.x-n.x)<=n.w/2&&Math.abs(p.y-n.y)<=n.h/2;
     const near=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y)<12;
@@ -605,7 +655,7 @@
     return{x:n.x,y:n.y+(dy>=0?hh:-hh)};
   }
   function drawEdge(e){
-    const a=nodes.find(n=>n.id===e.from),b=nodes.find(n=>n.id===e.to);if(!a||!b)return;
+    const a=eFrom(e),b=eTo(e);if(!a||!b)return;   // endpoint may be a node, group, or container
     const wps=e.waypoints||(e.waypoints=[]);
     let mx,my,d;
     if(e.ortho&&!wps.length){
@@ -642,9 +692,9 @@
     const bow=tot>1?(idx-(tot-1)/2)*26:0;
     mx=(p1.x+p2.x)/2;my=(p1.y+p2.y)/2;
     if(bow!==0){
-      // perpendicular measured on a canonical axis (low id → high id) so opposite edges split cleanly
-      const lo=Math.min(e.from,e.to),hi=Math.max(e.from,e.to);
-      const A=nodes.find(n=>n.id===lo),B=nodes.find(n=>n.id===hi);
+      // perpendicular measured on a canonical axis (low key → high key) so opposite edges split cleanly
+      const swap=eFromKey(e)>eToKey(e);
+      const A=swap?b:a,B=swap?a:b;
       const dx=B.x-A.x,dy=B.y-A.y,len=Math.hypot(dx,dy)||1;
       const px=-dy/len,py=dx/len;
       const cx=mx+px*bow*2,cy=my+py*bow*2;
@@ -760,6 +810,8 @@
     selEdge=null;
     if(selContainer!=null){const c=containers.find(x=>x.id===selContainer);if(c)c.el.classList.remove("sel");}
     selContainer=null;
+    if(selNote!=null){const n=notes.find(x=>x.id===selNote);if(n)n.el.classList.remove("sel");}
+    selNote=null;
   }
   // additive=true keeps the existing node selection (used by marquee/shift)
   function selectNode(n,additive){
@@ -781,6 +833,19 @@
     const el=document.elementFromPoint(ev.clientX,ev.clientY);
     if(!el)return null;const g=el.closest?.(".node");if(!g)return null;
     return nodes.find(n=>n.id===+g.dataset.id)||null;
+  }
+  // topmost connectable target under the pointer: a node, else a container, else a group.
+  // returns {kind,id,el} or null.
+  function targetUnder(ev){
+    const el=document.elementFromPoint(ev.clientX,ev.clientY);
+    if(!el||!el.closest)return null;
+    const ne=el.closest(".node");
+    if(ne){const n=nodes.find(x=>x.id===+ne.dataset.id);if(n)return{kind:"node",id:n.id,el:n.el};}
+    const ce=el.closest(".container");
+    if(ce){const c=containers.find(x=>x.el===ce);if(c)return{kind:"container",id:c.id,el:c.el};}
+    const ge=el.closest(".subgraph");
+    if(ge){const sg=subgraphs.find(x=>x.el===ge);if(sg)return{kind:"group",id:sg.id,el:sg.el};}
+    return null;
   }
 
   // ---------- node interactions ----------
@@ -811,27 +876,31 @@
         n.label=v.trim()||n.label;refreshNode(n);sync();});});
     // handles = drag to connect
     n.handles.forEach(hd=>{
-      hd.addEventListener("mousedown",ev=>{if(ev.button!==0)return;ev.stopPropagation();startConnect(n,ev);});
+      hd.addEventListener("mousedown",ev=>{if(ev.button!==0)return;ev.stopPropagation();startConnect({kind:"node",id:n.id},ev);});
     });
   }
 
-  function startConnect(source,ev){
-    connecting={source};
+  // ref = {kind,id} — a node, group, or container
+  function startConnect(ref,ev){
+    connecting={ref};
     tempEdge.style.display="";
+    const g=endObj(ref.kind,ref.id);if(!g){connecting=null;return;}
     const p=cursorPt(ev);
-    const sp=edgePoint(source,p.x,p.y);
+    const sp=edgePoint(g,p.x,p.y);
     tempEdge.setAttribute("d",`M ${sp.x} ${sp.y} L ${p.x} ${p.y}`);
     window.addEventListener("mousemove",onConnectMove);
     window.addEventListener("mouseup",onConnectUp);
   }
   let lastTarget=null;
+  const sameEnd=(t,ref)=>t.kind===ref.kind&&t.id===ref.id;
   function onConnectMove(ev){
     if(!connecting)return;const p=cursorPt(ev);
-    const sp=edgePoint(connecting.source,p.x,p.y);
+    const g=endObj(connecting.ref.kind,connecting.ref.id);if(!g)return;
+    const sp=edgePoint(g,p.x,p.y);
     tempEdge.setAttribute("d",`M ${sp.x} ${sp.y} L ${p.x} ${p.y}`);
-    const t=nodeUnder(ev);
-    if(lastTarget&&lastTarget!==t)lastTarget.el.classList.remove("droptarget");
-    if(t&&t.id!==connecting.source.id){t.el.classList.add("droptarget");lastTarget=t;}
+    const t=targetUnder(ev);
+    if(lastTarget&&(!t||lastTarget.el!==t.el))lastTarget.el.classList.remove("droptarget");
+    if(t&&!sameEnd(t,connecting.ref)){t.el.classList.add("droptarget");lastTarget=t;}
     else lastTarget=null;
   }
   function onConnectUp(ev){
@@ -839,9 +908,9 @@
     window.removeEventListener("mouseup",onConnectUp);
     tempEdge.style.display="none";
     if(lastTarget)lastTarget.el.classList.remove("droptarget");
-    const t=nodeUnder(ev);
-    if(connecting&&t&&t.id!==connecting.source.id){
-      addEdge(connecting.source.id,t.id,"");
+    const t=targetUnder(ev);
+    if(connecting&&t&&!sameEnd(t,connecting.ref)){
+      addEdge(connecting.ref.id,t.id,"",null,connecting.ref.kind,t.kind);
     }
     connecting=null;lastTarget=null;
   }
@@ -860,9 +929,11 @@
       x:x??(view.x+view.w/2),y:y??(view.y+view.h/2),w:IMG_SIZE,h:IMG_SIZE,handles:[]};
     nodes.push(n);renderNode(n);updateEmpty();sync();return n;
   }
-  function addEdge(from,to,label,style){
-    if(edges.some(e=>e.from===from&&e.to===to)){toast("이미 연결됨");return;}
-    const e={id:++eid,from,to,label:label||"",order:1,tags:[],waypoints:[],ortho:false,
+  function addEdge(from,to,label,style,fromKind,toKind){
+    fromKind=fromKind||"node";toKind=toKind||"node";
+    if(from===to&&fromKind===toKind){toast("자기 자신에는 연결할 수 없습니다");return;}
+    if(edges.some(e=>(e.fromKind||"node")===fromKind&&(e.toKind||"node")===toKind&&e.from===from&&e.to===to)){toast("이미 연결됨");return;}
+    const e={id:++eid,from,to,fromKind,toKind,label:label||"",order:1,tags:[],waypoints:[],ortho:false,
       line:(style&&style.line)||edgeDefaults.line,head:(style&&style.head)||edgeDefaults.head};
     edges.push(e);renderEdge(e);
     edgeSiblings(e).forEach(drawEdge);              // re-bow existing sibling so both separate
@@ -870,10 +941,15 @@
   }
   function deleteSelected(){
     stopAnim();
+    if(selNote!=null){                               // delete the selected memo
+      const n=notes.find(x=>x.id===selNote);
+      if(n){n.el.remove();notes=notes.filter(x=>x.id!==n.id);}
+      selNote=null;sync();return;
+    }
     if(selContainer!=null){                          // delete the selected container (keeps its nodes)
       const c=containers.find(x=>x.id===selContainer);
       if(c){c.el.remove();containers=containers.filter(x=>x.id!==c.id);}
-      selContainer=null;sync();return;
+      selContainer=null;pruneEdges();edges.forEach(drawEdge);sync();return;
     }
     if(selEdge!=null){                               // delete the selected edge
       const e=edges.find(x=>x.id===selEdge);
@@ -882,8 +958,9 @@
     }
     if(!selNodes.size){toast("삭제할 대상을 선택하세요");return;}
     const ids=new Set(selNodes);                     // delete all selected nodes + their edges
-    edges.filter(e=>ids.has(e.from)||ids.has(e.to)).forEach(e=>e.el.remove());
-    edges=edges.filter(e=>!ids.has(e.from)&&!ids.has(e.to));
+    const deadNodeEnd=(kind,id)=>(kind||"node")==="node"&&ids.has(id);
+    edges.filter(e=>deadNodeEnd(e.fromKind,e.from)||deadNodeEnd(e.toKind,e.to)).forEach(e=>e.el.remove());
+    edges=edges.filter(e=>!(deadNodeEnd(e.fromKind,e.from)||deadNodeEnd(e.toKind,e.to)));
     nodes.filter(n=>ids.has(n.id)).forEach(n=>n.el.remove());
     nodes=nodes.filter(n=>!ids.has(n.id));
     subgraphs.forEach(sg=>ids.forEach(id=>sg.nodes.delete(id)));
@@ -925,7 +1002,7 @@
     const idset=new Set(selNodes);
     const ns=selectedNodeList().map(n=>({label:n.label,shape:n.shape,x:n.x,y:n.y,
       fill:n.fill,stroke:n.stroke,bstyle:n.bstyle,img:n.img,_oid:n.id}));
-    const es=edges.filter(e=>idset.has(e.from)&&idset.has(e.to)).map(e=>({from:e.from,to:e.to,
+    const es=edges.filter(e=>(e.fromKind||"node")==="node"&&(e.toKind||"node")==="node"&&idset.has(e.from)&&idset.has(e.to)).map(e=>({from:e.from,to:e.to,
       label:e.label,line:e.line,head:e.head,color:e.color,order:e.order,tags:(e.tags||[]).slice()}));
     return {nodes:ns,edges:es};
   }
@@ -985,9 +1062,11 @@
     const tb=document.createElementNS(SVGNS,"rect");tb.setAttribute("class","cont-title-bg");
     const tt=document.createElementNS(SVGNS,"text");tt.setAttribute("class","cont-title");
     const rz=document.createElementNS(SVGNS,"rect");rz.setAttribute("class","cont-resize");
-    g.appendChild(body);g.appendChild(tb);g.appendChild(tt);g.appendChild(rz);
+    const conn=document.createElementNS(SVGNS,"circle");conn.setAttribute("class","conn-handle");conn.setAttribute("r",6);
+    g.appendChild(body);g.appendChild(tb);g.appendChild(tt);g.appendChild(rz);g.appendChild(conn);
     gContainers.appendChild(g);
-    c.el=g;c.bodyEl=body;c.titleBg=tb;c.titleEl=tt;c.resizeEl=rz;
+    c.el=g;c.bodyEl=body;c.titleBg=tb;c.titleEl=tt;c.resizeEl=rz;c.connEl=conn;
+    conn.addEventListener("mousedown",ev=>{if(ev.button!==0||spaceDown)return;ev.stopPropagation();startConnect({kind:"container",id:c.id},ev);});
     wireContainer(c);drawContainer(c);
   }
   function drawContainer(c){
@@ -1003,6 +1082,7 @@
     c.resizeEl.setAttribute("x",c.x+c.w-14);c.resizeEl.setAttribute("y",c.y+c.h-14);
     c.resizeEl.setAttribute("width",12);c.resizeEl.setAttribute("height",12);c.resizeEl.setAttribute("rx",3);
     c.resizeEl.setAttribute("fill",c.color);
+    if(c.connEl){c.connEl.setAttribute("cx",c.x+c.w);c.connEl.setAttribute("cy",c.y);}
   }
   function selectContainer(c){clearSel();selContainer=c.id;c.el.classList.add("sel");}
   function renameContainer(c,x,y){openInline(x,y,c.label,
@@ -1037,6 +1117,89 @@
     openCtx(cx,cy,CONTAINER_PRESETS.map(p=>({label:p.label,action:()=>addContainer(p)})));
   }
 
+  // ---------- memos (sticky notes) ----------
+  const NOTE_PAD=10, NOTE_LH=20;
+  // wrap text: honor explicit newlines, then greedy word-wrap each paragraph to maxW
+  function wrapNoteText(text,maxW){
+    const out=[];
+    String(text==null?"":text).split("\n").forEach(para=>{
+      if(para===""){out.push("");return;}
+      let line="";
+      para.split(/\s+/).forEach(w=>{
+        const test=line?line+" "+w:w;
+        if(measure(test)>maxW&&line){out.push(line);line=w;}else line=test;
+      });
+      out.push(line);
+    });
+    return out.length?out:[""];
+  }
+  function addNote(x,y,text){
+    const n={id:++tid,text:text!=null?text:"",w:180,color:NOTE_COLORS[0],
+      x:(x??(view.x+view.w/2))-90,y:(y??(view.y+view.h/2))-30};
+    if(snapOn){n.x=snapVal(n.x);n.y=snapVal(n.y);}
+    notes.push(n);renderNote(n);selectNote(n);sync();
+    openNoteEditor(n,text==null);                       // fresh note → open editor right away
+    return n;
+  }
+  function renderNote(n){
+    const g=document.createElementNS(SVGNS,"g");g.setAttribute("class","note");g.dataset.id=n.id;
+    const rect=document.createElementNS(SVGNS,"rect");rect.setAttribute("class","note-bg");
+    const text=document.createElementNS(SVGNS,"text");
+    g.appendChild(rect);g.appendChild(text);gNotes.appendChild(g);
+    n.el=g;n.rectEl=rect;n.textEl=text;
+    wireNote(n);drawNote(n);
+  }
+  function drawNote(n){
+    const lines=wrapNoteText(n.text,n.w-NOTE_PAD*2);
+    const h=NOTE_PAD*2+lines.length*NOTE_LH;n._h=h;
+    n.rectEl.setAttribute("x",n.x);n.rectEl.setAttribute("y",n.y);
+    n.rectEl.setAttribute("width",n.w);n.rectEl.setAttribute("height",h);n.rectEl.setAttribute("rx",8);
+    n.rectEl.setAttribute("fill",n.color);
+    while(n.textEl.firstChild)n.textEl.removeChild(n.textEl.firstChild);
+    n.textEl.setAttribute("fill",contrastText(n.color));
+    lines.forEach((ln,i)=>{const ts=document.createElementNS(SVGNS,"tspan");
+      ts.setAttribute("x",n.x+NOTE_PAD);ts.setAttribute("y",n.y+NOTE_PAD+NOTE_LH*(i+0.72));
+      ts.textContent=ln||" ";n.textEl.appendChild(ts);});
+  }
+  function selectNote(n){clearSel();selNote=n.id;n.el.classList.add("sel");}
+  function wireNote(n){
+    let dragging=false,moved=false,sx,sy,x0,y0;
+    n.el.addEventListener("mousedown",ev=>{
+      if(ev.button!==0||spaceDown)return;ev.stopPropagation();selectNote(n);
+      const p=cursorPt(ev);sx=p.x;sy=p.y;x0=n.x;y0=n.y;dragging=true;moved=false;n.el.style.cursor="grabbing";
+    });
+    window.addEventListener("mousemove",ev=>{if(!dragging)return;const p=cursorPt(ev);
+      let dx=p.x-sx,dy=p.y-sy;if(ev.shiftKey){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}
+      n.x=x0+dx;n.y=y0+dy;if(snapOn){n.x=snapVal(n.x);n.y=snapVal(n.y);}
+      if(Math.abs(dx)+Math.abs(dy)>1)moved=true;drawNote(n);});
+    window.addEventListener("mouseup",()=>{if(dragging){dragging=false;n.el.style.cursor="grab";if(moved)sync();}});
+    n.el.addEventListener("dblclick",ev=>{ev.stopPropagation();openNoteEditor(n);});
+  }
+  let noteEditing=null;
+  function openNoteEditor(n,selectAll){
+    noteEditing=n;
+    const p=diagramToClient(n.x,n.y),r=canvasWrap.getBoundingClientRect(),k=svg.getScreenCTM().a;
+    noteInput.style.display="block";
+    noteInput.style.left=(p.x-r.left)+"px";noteInput.style.top=(p.y-r.top)+"px";
+    noteInput.style.width=Math.max(120,n.w*k-4)+"px";
+    noteInput.style.background=n.color;noteInput.style.color=contrastText(n.color);
+    noteInput.value=n.text||"";
+    autoGrowNote();
+    setTimeout(()=>{noteInput.focus();if(selectAll)noteInput.select();},0);
+  }
+  function autoGrowNote(){noteInput.style.height="auto";noteInput.style.height=noteInput.scrollHeight+"px";}
+  function commitNote(save){
+    if(!noteEditing)return;const n=noteEditing;noteEditing=null;noteInput.style.display="none";
+    if(save)n.text=noteInput.value;
+    if(!String(n.text).trim()){                        // discard memos left empty
+      n.el.remove();notes=notes.filter(x=>x.id!==n.id);
+      if(selNote===n.id)selNote=null;sync();return;
+    }
+    drawNote(n);sync();
+  }
+  function applyNoteColor(hex){if(selNote!=null){const n=notes.find(x=>x.id===selNote);
+    if(n){n.color=hex;drawNote(n);sync();}}}
+
   // ---------- subgraphs ----------
   function renderGroups(){
     // drop groups that lost all members
@@ -1060,7 +1223,10 @@
       sg.titleEl.setAttribute("fill",col);
       sg.titleEl.setAttribute("x",minX-pad+12);sg.titleEl.setAttribute("y",minY-pad-titleH+16);
       sg.titleEl.textContent=sg.title;
+      if(sg.connEl){sg.connEl.setAttribute("cx",maxX+pad);sg.connEl.setAttribute("cy",minY-pad-titleH);
+        sg.connEl.setAttribute("fill",col);}
     });
+    pruneEdges();   // remove edges attached to groups that just dissolved
   }
   function makeGroup(){
     if(!selNodes.size){toast("묶을 노드를 먼저 선택하세요");return;}
@@ -1153,6 +1319,7 @@
     clone.appendChild(gGroups.cloneNode(true));
     clone.appendChild(gEdges.cloneNode(true));
     clone.appendChild(gNodes.cloneNode(true));
+    clone.appendChild(gNotes.cloneNode(true));
     inlineStyles(clone);
     return {svgStr:new XMLSerializer().serializeToString(clone),w,h};
   }
@@ -1214,6 +1381,7 @@
     clone.appendChild(buildDefs());
     clone.appendChild(gContainers.cloneNode(true));clone.appendChild(gGroups.cloneNode(true));
     clone.appendChild(gEdges.cloneNode(true));clone.appendChild(gNodes.cloneNode(true));
+    clone.appendChild(gNotes.cloneNode(true));
     inlineStyles(clone);
     return new XMLSerializer().serializeToString(clone);
   }
@@ -1278,6 +1446,13 @@
   // ---------- inline label editor (tooltip box) ----------
   const inlineEl=document.getElementById("inlineEditor");
   const inlineInput=document.getElementById("inlineInput");
+  const noteInput=document.getElementById("noteInput");
+  noteInput.addEventListener("input",autoGrowNote);
+  noteInput.addEventListener("mousedown",ev=>ev.stopPropagation());
+  noteInput.addEventListener("keydown",ev=>{ev.stopPropagation();
+    if(ev.key==="Enter"&&!ev.shiftKey){ev.preventDefault();commitNote(true);}
+    else if(ev.key==="Escape"){ev.preventDefault();commitNote(false);}});
+  noteInput.addEventListener("blur",()=>{if(noteEditing)commitNote(true);});
   let inlineCommit=null;
   function openInline(clientX,clientY,value,commit){
     const r=canvasWrap.getBoundingClientRect();
@@ -1420,12 +1595,14 @@
 
   // ---------- serialize / load ----------
   function clearScene(){stopAnim();nodes.forEach(n=>n.el.remove());edges.forEach(e=>e.el.remove());
-    subgraphs.forEach(sg=>sg.el.remove());containers.forEach(c=>c.el.remove());
-    nodes=[];edges=[];subgraphs=[];containers=[];selNodes.clear();selEdge=null;selContainer=null;}
-  function serialize(){return {v:3,edgeCurve,bgColor,animColor,nid,eid,gid,cid,
+    subgraphs.forEach(sg=>sg.el.remove());containers.forEach(c=>c.el.remove());notes.forEach(n=>n.el.remove());
+    nodes=[];edges=[];subgraphs=[];containers=[];notes=[];selNodes.clear();selEdge=null;selContainer=null;selNote=null;}
+  function serialize(){return {v:3,edgeCurve,bgColor,animColor,nid,eid,gid,cid,tid,
+    notes:notes.map(n=>({id:n.id,text:n.text,x:Math.round(n.x),y:Math.round(n.y),w:Math.round(n.w),color:n.color})),
     nodes:nodes.map(n=>{const o={id:n.id,label:n.label,shape:n.shape,x:Math.round(n.x),y:Math.round(n.y),
       fill:n.fill,stroke:n.stroke,bstyle:n.bstyle};if(n.shape==="image")o.img=n.img;return o;}),
-    edges:edges.map(e=>({id:e.id,from:e.from,to:e.to,label:e.label,line:e.line,head:e.head,
+    edges:edges.map(e=>({id:e.id,from:e.from,to:e.to,fromKind:e.fromKind||"node",toKind:e.toKind||"node",
+      label:e.label,line:e.line,head:e.head,
       order:e.order||1,tags:(e.tags||[]).slice(),ortho:!!e.ortho,
       waypoints:(e.waypoints||[]).map(w=>({x:Math.round(w.x),y:Math.round(w.y)}))})),
     groups:subgraphs.map(sg=>({id:sg.id,title:sg.title,nodes:[...sg.nodes],color:sg.color})),
@@ -1433,24 +1610,28 @@
       w:Math.round(c.w),h:Math.round(c.h),color:c.color}))};}
   function loadState(s){
     clearScene();activeTag=null;
-    nid=s.nid||0;eid=s.eid||0;gid=s.gid||0;cid=s.cid||0;
+    nid=s.nid||0;eid=s.eid||0;gid=s.gid||0;cid=s.cid||0;tid=s.tid||0;
     edgeCurve=!!s.edgeCurve;updateCurveBtn();
     applyBg(s.bgColor||"#0d0b13");
     animColor=s.animColor||"#e879f9";const ap=document.getElementById("animPick");if(ap)ap.value=animColor;
     (s.nodes||[]).forEach(d=>{const n={id:d.id,label:d.label,shape:d.shape,img:d.img,
       fill:d.fill||DEFAULT_FILL,stroke:d.stroke||DEFAULT_STROKE,bstyle:d.bstyle||"solid",
       x:d.x,y:d.y,w:NODE_W,h:NODE_H,handles:[]};nodes.push(n);renderNode(n);});
-    (s.edges||[]).forEach(d=>{const e={id:d.id,from:d.from,to:d.to,label:d.label||"",
+    (s.edges||[]).forEach(d=>{const e={id:d.id,from:d.from,to:d.to,
+      fromKind:d.fromKind||"node",toKind:d.toKind||"node",label:d.label||"",
       line:d.line||"solid",head:d.head||"arrow",
       order:d.order||1,tags:d.tags||[],ortho:!!d.ortho,
       waypoints:Array.isArray(d.waypoints)?d.waypoints.map(w=>({x:w.x,y:w.y})):[]};edges.push(e);renderEdge(e);});
     (s.groups||[]).forEach(d=>rebuildGroup(d));
     (s.containers||[]).forEach(d=>{const c={id:d.id,label:d.label||"Group",color:d.color||"#5A6B86",
       x:d.x,y:d.y,w:d.w||260,h:d.h||180};containers.push(c);renderContainer(c);});
+    (s.notes||[]).forEach(d=>{const n={id:d.id,text:d.text||"",x:d.x,y:d.y,w:d.w||180,color:d.color||NOTE_COLORS[0]};
+      notes.push(n);renderNote(n);});
     nid=Math.max(nid,0,...nodes.map(n=>n.id));
     eid=Math.max(eid,0,...edges.map(e=>e.id));
     gid=Math.max(gid,0,...subgraphs.map(sg=>sg.id));
     cid=Math.max(cid,0,...containers.map(c=>c.id));
+    tid=Math.max(tid,0,...notes.map(n=>n.id));
     updateEmpty();renderGroups();sync();
   }
   // recreate a subgraph from serialized data
@@ -1459,8 +1640,10 @@
     const g=document.createElementNS(SVGNS,"g");g.setAttribute("class","subgraph");
     const rect=document.createElementNS(SVGNS,"rect");
     const title=document.createElementNS(SVGNS,"text");
-    g.appendChild(rect);g.appendChild(title);gGroups.appendChild(g);
-    sg.el=g;sg.rectEl=rect;sg.titleEl=title;
+    const conn=document.createElementNS(SVGNS,"circle");conn.setAttribute("class","conn-handle");conn.setAttribute("r",6);
+    g.appendChild(rect);g.appendChild(title);g.appendChild(conn);gGroups.appendChild(g);
+    sg.el=g;sg.rectEl=rect;sg.titleEl=title;sg.connEl=conn;
+    conn.addEventListener("mousedown",ev=>{if(ev.button!==0||spaceDown)return;ev.stopPropagation();startConnect({kind:"group",id:sg.id},ev);});
     wireGroup(sg);
     subgraphs.push(sg);
   }
@@ -1854,7 +2037,19 @@
     const a=document.createElement("a");a.href=URL.createObjectURL(blob);
     a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   }
-  function saveFile(){
+  async function saveFile(){
+    const blob=new Blob([Y.dump(serialize())],{type:"text/yaml"});
+    // Chromium: native "Save As" dialog with folder/path selection (like the open dialog)
+    if(window.showSaveFilePicker){
+      try{
+        const handle=await window.showSaveFilePicker({suggestedName:"flowcanvas-diagram.yaml",
+          types:[{description:"FlowCanvas 다이어그램",accept:{"text/yaml":[".yaml",".yml"]}}]});
+        const w=await handle.createWritable();await w.write(blob);await w.close();
+        toast("저장 완료: "+handle.name);return;
+      }catch(e){if(e&&e.name==="AbortError")return;}   // user cancelled → do nothing
+      // any other error (e.g. blocked in an iframe) → fall through to download
+    }
+    // Firefox/Safari fallback: ask for a name, then download to the browser's download folder
     askFilename("flowcanvas-diagram","yaml",fn=>{
       download(new Blob([Y.dump(serialize())],{type:"text/yaml"}),fn);
       toast("저장 완료: "+fn);});}
@@ -1915,6 +2110,7 @@
   document.getElementById("snapBtn").addEventListener("click",toggleSnap);
   document.getElementById("contBtn").addEventListener("click",()=>{
     const r=document.getElementById("contBtn").getBoundingClientRect();openContainerMenu(r.left,r.bottom+4);});
+  document.getElementById("noteBtn").addEventListener("click",()=>addNote());
   // file menu: 저장/열기/PNG/설정/초기화 collapsed into one dropdown button
   function clearAll(){if(!nodes.length)return;
     askConfirm("모든 노드와 연결을 삭제할까요?",()=>{
@@ -2005,13 +2201,14 @@
   // open the inline editor for whatever is currently selected (node / edge / group)
   function editSelected(){
     if(inlineEl.style.display==="block")return;         // already editing
+    if(selNote!=null){const n=notes.find(x=>x.id===selNote);if(n)openNoteEditor(n);return;}
     if(selContainer!=null){                             // container → edit its label
       const c=containers.find(x=>x.id===selContainer);if(!c)return;
       const p=diagramToClient(c.x+40,c.y+11);renameContainer(c,p.x,p.y);return;
     }
     if(selEdge!=null){                                  // edge → edit its label
       const e=edges.find(x=>x.id===selEdge);if(!e)return;
-      const a=nodes.find(n=>n.id===e.from),b=nodes.find(n=>n.id===e.to);if(!a||!b)return;
+      const a=eFrom(e),b=eTo(e);if(!a||!b)return;
       const p=diagramToClient((a.x+b.x)/2,(a.y+b.y)/2);
       openInline(p.x,p.y,e.label,v=>{e.label=v.trim();drawEdge(e);sync();});return;
     }
