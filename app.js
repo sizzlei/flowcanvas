@@ -170,7 +170,8 @@
   let subgraphs=[]; // {id,title,nodes:Set,el,rectEl,titleEl}
   let containers=[]; // {id,label,x,y,w,h,color,el,bodyEl,titleBg,titleEl,resizeEl}
   let notes=[];      // sticky-note memos {id,text,x,y,w,color,el,rectEl,textEl}
-  let nid=0, eid=0, gid=0, cid=0, tid=0;
+  let nid=0, eid=0, gid=0, cid=0, tid=0, bid=0;
+  let boards=[], activeBoard=null;   // multiple dashboards, one active at a time
   let selContainer=null; // selected container id
   let selNote=null;      // selected memo id
   let connecting=null; // {source, }
@@ -855,7 +856,10 @@
     n.shapeEl.addEventListener("mousedown",ev=>{
       if(ev.button!==0||spaceDown)return; // left button only; space = pan
       ev.stopPropagation();
-      if(!selNodes.has(n.id))selectNode(n); // clicking an unselected node selects it alone
+      if(ev.shiftKey){                       // Shift+click = toggle this node in/out of the selection
+        if(selNodes.has(n.id)){selNodes.delete(n.id);n.el.classList.remove("sel");return;} // deselect, no drag
+        selectNode(n,true);                  // add to current selection
+      }else if(!selNodes.has(n.id)){selectNode(n);} // plain click on an unselected node = select it alone
       const p=cursorPt(ev);start={x:p.x,y:p.y};
       group=[...selNodes].map(id=>{const nn=nodes.find(x=>x.id===id);return {n:nn,x0:nn.x,y0:nn.y};});
       dragging=true;moved=false;n.el.style.cursor="grabbing";
@@ -1145,8 +1149,9 @@
     const g=document.createElementNS(SVGNS,"g");g.setAttribute("class","note");g.dataset.id=n.id;
     const rect=document.createElementNS(SVGNS,"rect");rect.setAttribute("class","note-bg");
     const text=document.createElementNS(SVGNS,"text");
-    g.appendChild(rect);g.appendChild(text);gNotes.appendChild(g);
-    n.el=g;n.rectEl=rect;n.textEl=text;
+    const rz=document.createElementNS(SVGNS,"rect");rz.setAttribute("class","note-resize");
+    g.appendChild(rect);g.appendChild(text);g.appendChild(rz);gNotes.appendChild(g);
+    n.el=g;n.rectEl=rect;n.textEl=text;n.resizeEl=rz;
     wireNote(n);drawNote(n);
   }
   function drawNote(n){
@@ -1160,6 +1165,8 @@
     lines.forEach((ln,i)=>{const ts=document.createElementNS(SVGNS,"tspan");
       ts.setAttribute("x",n.x+NOTE_PAD);ts.setAttribute("y",n.y+NOTE_PAD+NOTE_LH*(i+0.72));
       ts.textContent=ln||" ";n.textEl.appendChild(ts);});
+    if(n.resizeEl){n.resizeEl.setAttribute("x",n.x+n.w-11);n.resizeEl.setAttribute("y",n.y+h-11);
+      n.resizeEl.setAttribute("width",9);n.resizeEl.setAttribute("height",9);n.resizeEl.setAttribute("rx",2);}
   }
   function selectNote(n){clearSel();selNote=n.id;n.el.classList.add("sel");}
   function wireNote(n){
@@ -1174,6 +1181,15 @@
       if(Math.abs(dx)+Math.abs(dy)>1)moved=true;drawNote(n);});
     window.addEventListener("mouseup",()=>{if(dragging){dragging=false;n.el.style.cursor="grab";if(moved)sync();}});
     n.el.addEventListener("dblclick",ev=>{ev.stopPropagation();openNoteEditor(n);});
+    // bottom-right handle = drag to resize width; text reflows automatically (height follows text)
+    let rzz=false,rw0,rsx;
+    n.resizeEl.addEventListener("mousedown",ev=>{
+      if(ev.button!==0||spaceDown)return;ev.stopPropagation();selectNote(n);
+      rzz=true;rw0=n.w;rsx=cursorPt(ev).x;});
+    window.addEventListener("mousemove",ev=>{if(!rzz)return;
+      let w=rw0+(cursorPt(ev).x-rsx);w=Math.max(80,w);if(snapOn)w=snapVal(w);
+      n.w=w;drawNote(n);});
+    window.addEventListener("mouseup",()=>{if(rzz){rzz=false;sync();}});
   }
   let noteEditing=null;
   function openNoteEditor(n,selectAll){
@@ -1364,7 +1380,7 @@
       el.setAttribute("font-family","sans-serif");});
     root.querySelectorAll(".sel").forEach(el=>el.classList.remove("sel"));
     // UI-only overlays (animation pulse, order badges, resize handles) don't belong in the export
-    root.querySelectorAll(".pulse,.order-badge,.order-badge-t,.cont-resize").forEach(el=>el.remove());
+    root.querySelectorAll(".pulse,.order-badge,.order-badge-t,.cont-resize,.note-resize,.conn-handle,.wp-handle").forEach(el=>el.remove());
   }
 
   // ---------- animation export (GIF + WebM) ----------
@@ -1676,10 +1692,13 @@
   }
 
   // ---------- history (undo / redo) + autosave ----------
-  const LS_DIAGRAM="flowcanvas.diagram";
+  const LS_DIAGRAM="flowcanvas.diagram";     // legacy single-board key (migrated on first run)
+  const LS_WORKSPACE="flowcanvas.workspace"; // all boards + active
   let undoStack=[],redoStack=[],lastCommitted=null,restoring=false;
   function snapshot(){return Y.dump(serialize());}
-  function autosave(){try{localStorage.setItem(LS_DIAGRAM,lastCommitted||snapshot());}catch(e){}}
+  function writeWorkspace(){try{localStorage.setItem(LS_WORKSPACE,
+    Y.dump({active:activeBoard,boards:boards.map(b=>({id:b.id,name:b.name,data:b.data}))}));}catch(e){}}
+  function autosave(){const b=boards.find(x=>x.id===activeBoard);if(b)b.data=serialize();writeWorkspace();}
   function commit(){
     if(restoring)return;
     const s=snapshot();
@@ -1700,6 +1719,55 @@
     const u=document.getElementById("undoBtn"),r=document.getElementById("redoBtn");
     if(u)u.style.opacity=undoStack.length?"1":".4";
     if(r)r.style.opacity=redoStack.length?"1":".4";}
+
+  // ---------- boards (multiple dashboards as tabs) ----------
+  // reset the live scene to an empty board (fresh id counters, default bg)
+  function newScene(){clearScene();nid=eid=gid=cid=tid=0;edgeCurve=false;updateCurveBtn();
+    applyBg("#0d0b13");updateEmpty();renderGroups();}
+  // stash the live scene + history into the active board slot
+  function captureActive(){const b=boards.find(x=>x.id===activeBoard);if(!b)return;
+    b.data=serialize();b.undo=undoStack.slice();b.redo=redoStack.slice();b.committed=lastCommitted;}
+  // make board `id` the live scene
+  function activateBoard(id){
+    const b=boards.find(x=>x.id===id);if(!b)return;
+    activeBoard=id;
+    restoring=true;
+    if(b.data&&b.data.nodes)loadState(b.data);else newScene();
+    restoring=false;
+    undoStack=b.undo?b.undo.slice():[];redoStack=b.redo?b.redo.slice():[];
+    lastCommitted=b.committed||snapshot();
+    clearSel();updateUndoBtns();renderTabs();writeWorkspace();
+    if(nodes.length)fitView();else homeView();
+  }
+  function switchBoard(id){if(id===activeBoard)return;captureActive();activateBoard(id);}
+  function addBoard(){captureActive();
+    const b={id:++bid,name:"보드 "+(boards.length+1),data:null,undo:[],redo:[],committed:null};
+    boards.push(b);activateBoard(b.id);toast("새 보드");}
+  function renameBoard(b){askText("보드 이름",b.name,v=>{b.name=String(v==null?"":v).trim()||b.name;renderTabs();writeWorkspace();});}
+  function closeBoard(id){
+    if(boards.length<=1){toast("마지막 보드는 닫을 수 없습니다");return;}
+    const idx=boards.findIndex(x=>x.id===id);if(idx<0)return;const b=boards[idx];
+    const has=b.data&&((b.data.nodes&&b.data.nodes.length)||(b.data.notes&&b.data.notes.length)||(b.data.containers&&b.data.containers.length));
+    if(has&&!window.confirm("이 보드를 닫을까요? 내용이 사라집니다."))return;
+    if(id===activeBoard){const nb=boards[idx+1]||boards[idx-1];boards.splice(idx,1);activateBoard(nb.id);}
+    else{boards.splice(idx,1);renderTabs();writeWorkspace();}
+    toast("보드 닫음");
+  }
+  function renderTabs(){
+    const bar=document.getElementById("boardTabs");if(!bar)return;
+    bar.innerHTML="";
+    boards.forEach(b=>{
+      const t=document.createElement("div");t.className="board-tab"+(b.id===activeBoard?" active":"");
+      const nm=document.createElement("span");nm.className="bt-name";nm.textContent=b.name;t.appendChild(nm);
+      if(boards.length>1){const x=document.createElement("span");x.className="bt-close";x.textContent="×";
+        x.title="보드 닫기";x.addEventListener("click",ev=>{ev.stopPropagation();closeBoard(b.id);});t.appendChild(x);}
+      t.addEventListener("click",()=>switchBoard(b.id));
+      t.addEventListener("dblclick",ev=>{ev.stopPropagation();renameBoard(b);});
+      bar.appendChild(t);
+    });
+    const add=document.createElement("button");add.className="board-add";add.textContent="+";add.title="새 보드 추가";
+    add.addEventListener("click",addBoard);bar.appendChild(add);
+  }
 
   // ---------- background color ----------
   function mixColor(hex,amt,toward){ // blend hex toward 255 (white) or 0 (black) by amt(0..1)
@@ -2037,12 +2105,16 @@
     const a=document.createElement("a");a.href=URL.createObjectURL(blob);
     a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   }
+  function boardFileBase(){                            // current board name → safe file base
+    const b=boards.find(x=>x.id===activeBoard);
+    return String((b&&b.name)||"flowcanvas-diagram").replace(/[\\/:*?"<>|]/g,"_");}
   async function saveFile(){
+    const base=boardFileBase();
     const blob=new Blob([Y.dump(serialize())],{type:"text/yaml"});
     // Chromium: native "Save As" dialog with folder/path selection (like the open dialog)
     if(window.showSaveFilePicker){
       try{
-        const handle=await window.showSaveFilePicker({suggestedName:"flowcanvas-diagram.yaml",
+        const handle=await window.showSaveFilePicker({suggestedName:base+".yaml",
           types:[{description:"FlowCanvas 다이어그램",accept:{"text/yaml":[".yaml",".yml"]}}]});
         const w=await handle.createWritable();await w.write(blob);await w.close();
         toast("저장 완료: "+handle.name);return;
@@ -2050,14 +2122,20 @@
       // any other error (e.g. blocked in an iframe) → fall through to download
     }
     // Firefox/Safari fallback: ask for a name, then download to the browser's download folder
-    askFilename("flowcanvas-diagram","yaml",fn=>{
+    askFilename(base,"yaml",fn=>{
       download(new Blob([Y.dump(serialize())],{type:"text/yaml"}),fn);
       toast("저장 완료: "+fn);});}
   function openFile(){document.getElementById("fileInput").click();}
+  // load a file into a NEW board tab (keeps existing boards intact)
   function handleFile(file){
     const rd=new FileReader();
-    rd.onload=()=>{try{const s=Y.load(rd.result);loadState(s);fitView();toast("불러오기 완료");}
-      catch(e){toast("파일을 읽을 수 없습니다");}};
+    rd.onload=()=>{try{const s=Y.load(rd.result);
+      captureActive();
+      const name=String(file.name||"보드").replace(/\.(ya?ml|json)$/i,"")||"보드";
+      const b={id:++bid,name,data:s,undo:[],redo:[],committed:null};
+      boards.push(b);activateBoard(b.id);
+      toast("불러오기 완료: "+name);
+    }catch(e){toast("파일을 읽을 수 없습니다");}};
     rd.readAsText(file);}
 
   // ---------- shortcuts / settings ----------
@@ -2286,16 +2364,34 @@
   loadIcons();
   if(iconsHidden)document.getElementById("app").classList.add("icons-hidden");
   populateIconCats();renderIconGrid();
+  // load the saved workspace (all boards), migrating a legacy single diagram if needed.
+  // returns true when this is a brand-new first run (nothing saved yet).
+  function loadWorkspace(){
+    let ws=null;try{ws=Y.load(localStorage.getItem(LS_WORKSPACE));}catch(e){}
+    if(ws&&Array.isArray(ws.boards)&&ws.boards.length){
+      boards=ws.boards.map(b=>({id:b.id,name:b.name||"보드",data:b.data||null,undo:[],redo:[],committed:null}));
+      bid=Math.max(0,...boards.map(b=>b.id));
+      activeBoard=boards.some(b=>b.id===ws.active)?ws.active:boards[0].id;
+      return false;
+    }
+    let legacy=null;try{legacy=Y.load(localStorage.getItem(LS_DIAGRAM));}catch(e){}
+    const hasLegacy=!!(legacy&&legacy.nodes&&legacy.nodes.length);
+    boards=[{id:++bid,name:"보드 1",data:hasLegacy?legacy:null,undo:[],redo:[],committed:null}];
+    activeBoard=boards[0].id;
+    return !hasLegacy;   // first run only if there was no legacy diagram either
+  }
   (function start(){
-    let saved=null;try{saved=Y.load(localStorage.getItem(LS_DIAGRAM));}catch(e){}
+    const firstRun=loadWorkspace();
+    const b=boards.find(x=>x.id===activeBoard);
     restoring=true;
-    if(saved&&saved.nodes&&saved.nodes.length)loadState(saved);
-    else seedDefault();
+    if(b.data&&b.data.nodes&&b.data.nodes.length)loadState(b.data);
+    else if(firstRun)seedDefault();     // fresh install gets the demo diagram
+    else newScene();                    // empty active board stays blank
     restoring=false;
     clearSel();
     applyBg(bgColor);
-    lastCommitted=snapshot();
-    updateUndoBtns();
+    lastCommitted=snapshot();b.data=serialize();
+    updateUndoBtns();renderTabs();
     sync();
     homeView();   // default zoom fixed at 100%
   })();
