@@ -100,6 +100,8 @@
   .note .note-bg{stroke:#00000022;stroke-width:1}
   .note.sel .note-bg{stroke:var(--accent2);stroke-width:2.5}
   .note text{pointer-events:none;font-family:sans-serif;font-size:14px}
+  .note-resize{fill:#00000055;opacity:0;cursor:ew-resize;transition:opacity .1s}
+  .note:hover .note-resize,.note.sel .note-resize{opacity:.8}
   #noteInput{position:absolute;display:none;z-index:60;font:14px/1.45 sans-serif;
     padding:8px 10px;border:2px solid var(--accent2);border-radius:8px;
     background:#fde68a;color:#3a2f00;resize:none;box-shadow:0 8px 24px #0008;outline:none;overflow:hidden}
@@ -207,6 +209,21 @@
     background:rgba(16,13,24,.86);border:1px solid var(--line);border-radius:10px;
     padding:6px 8px;box-shadow:0 8px 24px rgba(0,0,0,.5);backdrop-filter:blur(3px)}
   .tag-btn{font-size:12.5px;padding:5px 11px;border-radius:7px}
+  /* board tabs (multiple dashboards) */
+  #boardTabs{position:absolute;top:10px;left:12px;z-index:8;display:flex;gap:5px;align-items:center;
+    max-width:70%;overflow-x:auto;padding:5px 6px;border-radius:10px;
+    background:rgba(16,13,24,.86);border:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.5);backdrop-filter:blur(3px)}
+  #boardTabs::-webkit-scrollbar{height:0}
+  .board-tab{display:flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer;
+    font-size:12.5px;color:var(--text);padding:5px 10px;border-radius:7px;border:1px solid transparent;
+    background:var(--btn)}
+  .board-tab:hover{border-color:var(--line)}
+  .board-tab.active{background:var(--accent);color:#fff;font-weight:600}
+  .board-tab .bt-close{opacity:.6;font-size:14px;line-height:1;padding:0 2px;border-radius:4px}
+  .board-tab .bt-close:hover{opacity:1;background:rgba(255,255,255,.2)}
+  .board-add{cursor:pointer;font-size:15px;line-height:1;color:var(--text);background:var(--btn);
+    border:1px solid var(--line);border-radius:7px;padding:4px 9px}
+  .board-add:hover{background:var(--accent);color:#fff}
   /* flow animation comet pulse */
   .edge .pulse{fill:none;stroke:var(--accent2);stroke-width:4.5;stroke-linecap:round;
     pointer-events:none;filter:drop-shadow(0 0 5px var(--accent2))}
