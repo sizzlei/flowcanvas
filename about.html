@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FlowCanvas — 소개 및 가이드</title>
+<meta name="description" content="FlowCanvas는 설치 없이 브라우저에서 바로 쓰는 다이어그램 에디터입니다. 흐름선 애니메이션, AWS 아이콘 836종, PNG·GIF·WebM·YAML 내보내기를 지원합니다.">
+<meta property="og:title" content="FlowCanvas — 흐름이 보이는 다이어그램 에디터">
+<meta property="og:description" content="설치 없이 브라우저에서 바로. 흐름선 애니메이션, AWS 아이콘 836종, PNG·GIF·WebM·YAML 내보내기.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='%237c3aed'/%3E%3Cpath d='M22 24 L42 40' stroke='%23f2ecff' stroke-width='3.4' stroke-linecap='round'/%3E%3Crect x='12' y='15' width='22' height='15' rx='7.5' fill='%23f2ecff'/%3E%3Crect x='33' y='35' width='22' height='15' rx='3' fill='%232a0a3d' stroke='%23f2ecff' stroke-width='2.4'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#0d0b13; --panel:#100d18; --panel2:#181320; --line:#282232;
+  --text:#eceaf3; --muted:#9a93aa; --accent:#a274ff; --accent2:#e879f9;
+  --on-accent:#160a28; --code-bg:#120f1c; --shadow:0 18px 50px rgba(0,0,0,.45);
+  --w:1120px;
+}
+@media (prefers-color-scheme:light){
+  :root{
+    --bg:#faf9fc; --panel:#ffffff; --panel2:#f3f0f9; --line:#e2dcee;
+    --text:#1c1629; --muted:#655c78; --accent:#6d3fe0; --accent2:#b02fc4;
+    --on-accent:#ffffff; --code-bg:#f3f0f9; --shadow:0 18px 44px rgba(60,30,120,.14);
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;background:var(--bg);color:var(--text);line-height:1.7;font-size:16px;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  word-break:keep-all;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
+a{color:var(--accent)}
+a:focus-visible,button:focus-visible{outline:2px solid var(--accent2);outline-offset:3px;border-radius:6px}
+.wrap{max-width:var(--w);margin:0 auto;padding:0 24px}
+.skip{position:absolute;left:-999px}
+.skip:focus{left:12px;top:12px;z-index:100;background:var(--panel);padding:8px 12px;border-radius:8px}
+
+/* nav */
+.nav{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--bg) 86%,transparent);
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.nav .wrap{display:flex;align-items:center;gap:20px;height:60px}
+.logo{display:flex;align-items:center;gap:9px;font-weight:700;font-size:17px;color:var(--text);text-decoration:none;letter-spacing:.2px}
+.logo b{color:var(--accent);font-weight:800}
+.logo svg{width:26px;height:26px;flex:none}
+.nav ul{display:flex;gap:4px;list-style:none;margin:0 0 0 auto;padding:0}
+.nav ul a{display:block;padding:6px 11px;border-radius:8px;color:var(--muted);text-decoration:none;font-size:14px}
+.nav ul a:hover{color:var(--text);background:var(--panel2)}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:10px;font-weight:700;
+  font-size:15px;text-decoration:none;border:1px solid var(--line);color:var(--text);background:var(--panel2);
+  transition:transform .12s,border-color .12s,background .12s}
+.btn:hover{border-color:var(--accent);transform:translateY(-1px)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.primary:hover{background:color-mix(in srgb,var(--accent) 88%,#fff)}
+.btn.sm{padding:7px 14px;font-size:14px}
+
+/* hero */
+.hero{padding:72px 0 56px}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:48px;align-items:center}
+.eyebrow{display:inline-block;font-size:12.5px;font-weight:700;letter-spacing:.6px;color:var(--accent2);
+  border:1px solid color-mix(in srgb,var(--accent2) 40%,transparent);padding:3px 11px;border-radius:999px;margin-bottom:18px}
+h1{font-size:clamp(32px,4.4vw,50px);line-height:1.18;margin:0 0 18px;letter-spacing:-.8px;font-weight:800}
+h1 em{font-style:normal;color:var(--accent)}
+.lead{font-size:18px;color:var(--muted);margin:0 0 28px;max-width:34em}
+.cta{display:flex;flex-wrap:wrap;gap:12px}
+.facts{display:flex;flex-wrap:wrap;gap:8px 22px;margin:26px 0 0;padding:0;list-style:none;color:var(--muted);font-size:14px}
+.facts li::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent2);margin-right:8px;vertical-align:middle}
+.shot{border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:var(--shadow);background:#0d0b13}
+.shot-bar{display:flex;gap:6px;padding:10px 12px;background:#121019;border-bottom:1px solid #201b2b}
+.shot-bar i{width:10px;height:10px;border-radius:50%;background:#2c2638}
+.shot img{display:block;width:100%;height:auto}
+figure{margin:0}
+figcaption{font-size:13px;color:var(--muted);text-align:center;margin-top:10px}
+
+/* sections */
+section{padding:64px 0;border-top:1px solid var(--line)}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.3;margin:0 0 10px;letter-spacing:-.4px}
+.sub{color:var(--muted);margin:0 0 36px;max-width:44em}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}
+.card svg{width:26px;height:26px;stroke:var(--accent);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;margin-bottom:12px}
+.card h3{font-size:16.5px;margin:0 0 6px}
+.card p{margin:0;color:var(--muted);font-size:14.5px;line-height:1.65}
+
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;list-style:none;margin:0;padding:0;counter-reset:s}
+.steps li{counter-increment:s;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
+.steps li::before{content:counter(s);display:grid;place-items:center;width:28px;height:28px;border-radius:50%;
+  background:var(--accent);color:var(--on-accent);font-weight:800;font-size:14px;margin-bottom:12px}
+.steps strong{display:block;margin-bottom:4px}
+.steps span{color:var(--muted);font-size:14.5px}
+
+/* shortcuts */
+.keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 40px}
+.keys table{width:100%;border-collapse:collapse;font-size:15px}
+.keys caption{text-align:left;font-weight:700;padding:0 0 8px;color:var(--text)}
+.keys td{padding:9px 0;border-top:1px solid var(--line);vertical-align:top}
+.keys td:last-child{text-align:right;white-space:nowrap}
+kbd{font:600 12.5px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--panel2);
+  border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:4px 7px;display:inline-block}
+.note{color:var(--muted);font-size:14px;margin-top:18px}
+
+/* guide */
+.guide{display:grid;grid-template-columns:220px minmax(0,1fr);gap:48px;align-items:start}
+.toc{position:sticky;top:84px;font-size:14px;max-height:calc(100vh - 110px);overflow:auto}
+.toc ol{list-style:none;margin:0;padding:0;border-left:1px solid var(--line)}
+.toc a{display:block;padding:5px 14px;margin-left:-1px;border-left:2px solid transparent;color:var(--muted);text-decoration:none}
+.toc a:hover{color:var(--text)}
+.toc a.on{color:var(--accent);border-left-color:var(--accent);font-weight:600}
+.gbody article{padding:0 0 30px;margin:0 0 30px;border-bottom:1px solid var(--line)}
+.gbody article:last-child{border-bottom:0;margin-bottom:0;padding-bottom:0}
+.gbody h3{font-size:20px;margin:0 0 12px;letter-spacing:-.2px}
+.gbody p{margin:10px 0}
+.gbody ul,.gbody ol{margin:10px 0;padding-left:22px}
+.gbody li{margin:7px 0}
+.gbody li>ul{margin:6px 0}
+.gbody code,.mono{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code-bg);
+  border:1px solid var(--line);border-radius:5px;padding:1.5px 6px}
+.gbody blockquote{margin:14px 0;padding:10px 16px;border-left:3px solid var(--accent);background:var(--panel);
+  border-radius:0 10px 10px 0;color:var(--muted);font-size:15px}
+.gbody strong{color:var(--text)}
+
+/* two-col info */
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.two .card h3{font-size:18px;margin-bottom:10px}
+.two .card ul{margin:0;padding-left:20px;color:var(--muted);font-size:15px}
+.two .card li{margin:7px 0}
+.two .card li strong{color:var(--text)}
+pre{margin:14px 0 0;background:var(--code-bg);border:1px solid var(--line);border-radius:10px;padding:14px 16px;
+  overflow:auto;font:13px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+
+footer{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--muted);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
+footer p{margin:0}
+
+@media (max-width:920px){
+  .hero{padding:44px 0 40px}
+  .hero .wrap{grid-template-columns:1fr;gap:32px}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .guide{grid-template-columns:1fr;gap:24px}
+  .toc{position:static;max-height:none}
+  .toc ol{display:flex;flex-wrap:wrap;gap:6px;border:0}
+  .toc a{border:1px solid var(--line);border-radius:999px;padding:4px 12px;margin:0}
+  .toc a.on{border-color:var(--accent)}
+  .nav ul{display:none}
+  .nav .btn{margin-left:auto}
+}
+@media (max-width:600px){
+  .grid,.steps,.two,.keys{grid-template-columns:minmax(0,1fr)}
+  section{padding:48px 0}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn{transition:none}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="logo" href="#top" aria-label="FlowCanvas 소개 페이지 처음으로">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="14" fill="#7c3aed"/><path d="M22 24 L42 40" stroke="#f2ecff" stroke-width="3.4" stroke-linecap="round"/><rect x="12" y="15" width="22" height="15" rx="7.5" fill="#f2ecff"/><rect x="33" y="35" width="22" height="15" rx="3" fill="#2a0a3d" stroke="#f2ecff" stroke-width="2.4"/></svg>
+      <span>Flow<b>Canvas</b></span>
+    </a>
+    <ul>
+      <li><a href="#features">기능</a></li>
+      <li><a href="#start">시작하기</a></li>
+      <li><a href="#keys">단축키</a></li>
+      <li><a href="#guide">가이드</a></li>
+      <li><a href="#share">저장·공유</a></li>
+      <li><a href="https://github.com/sizzlei/flowcanvas" rel="noopener">GitHub</a></li>
+    </ul>
+    <a class="btn primary sm" href="index.html">에디터 열기</a>
+  </div>
+</header>
+
+<main id="main">
+<div class="hero" id="top">
+  <div class="wrap">
+    <div>
+      <span class="eyebrow">설치 없음 · 서버 없음 · 무료</span>
+      <h1>구조만 그리지 말고,<br><em>흐름</em>까지 보여 주세요</h1>
+      <p class="lead">FlowCanvas는 브라우저에서 바로 여는 다이어그램 에디터입니다. 도형을 끌어다 놓고 선으로 이으면, 요청이 어떤 순서로 흘러가는지 애니메이션으로 재생하고 GIF로 내보낼 수 있습니다.</p>
+      <div class="cta">
+        <a class="btn primary" href="index.html">에디터 열기</a>
+        <a class="btn" href="#guide">사용 가이드 보기</a>
+      </div>
+      <ul class="facts">
+        <li>AWS 아이콘 836종 내장</li>
+        <li>PNG · GIF · WebM · YAML</li>
+        <li>오프라인 동작</li>
+      </ul>
+    </div>
+    <figure>
+      <div class="shot">
+        <div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img src="assets/preview.svg" width="880" height="440" alt="사용자에서 API Gateway, 주문 서비스, Aurora로 이어지는 흐름선을 따라 빛이 순서대로 흐르는 예시 다이어그램">
+      </div>
+      <figcaption>흐름선에 순서를 매기면 번호대로 빛이 흐릅니다 (예시 일러스트)</figcaption>
+    </figure>
+  </div>
+</div>
+
+<section id="features">
+  <div class="wrap">
+    <h2>다이어그램에 필요한 것만, 가볍게</h2>
+    <p class="sub">HTML·CSS·JavaScript 파일 몇 개가 전부입니다. 프레임워크도 외부 네트워크 호출도 없어서, 사내망이나 비행기 안에서도 똑같이 동작합니다.</p>
+    <div class="grid">
+      <div class="card">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="8" height="6" rx="3"/><rect x="13" y="14" width="8" height="6" rx="1"/><path d="M9 10l6 4"/></svg>
+        <h3>끌어서 그리고, 끌어서 연결</h3>
+        <p>도형 8종을 캔버스에 놓고, 노드의 연결점을 다른 노드로 끌면 흐름선이 생깁니다. 그룹과 컨테이너에도 바로 연결됩니다.</p>
+      </div>
+      <div class="card">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h8"/><path d="M15 12h6"/><circle cx="13" cy="12" r="2" fill="currentColor" stroke="none" style="color:var(--accent2)"/><path d="M18 9l3 3-3 3"/></svg>
+        <h3>흐름선 애니메이션</h3>
+        <p>흐름선마다 순서 번호를 주면 그 순서대로 빛이 흐릅니다. 같은 번호는 동시에 재생되고, 결과는 GIF나 WebM으로 저장됩니다.</p>
+      </div>
+      <div class="card">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h6v12h10"/><circle cx="10" cy="6" r="1.6"/><circle cx="10" cy="18" r="1.6"/><path d="M17 15l3 3-3 3"/></svg>
+        <h3>직각 연결과 핀포인트</h3>
+        <p>곡선·직선·직각을 골라 쓰고, 선 위를 끌어 꺾임점을 만듭니다. Shift를 누르면 45°/90°로 각도가 잠깁니다.</p>
+      </div>
+      <div class="card">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><circle cx="17.5" cy="17.5" r="3"/><path d="M20 20l1.5 1.5"/></svg>
+        <h3>AWS 아이콘 836종</h3>
+        <p>공식 아키텍처 아이콘이 들어 있고 한글로도 검색됩니다(예: 스토리지, 데이터베이스). 직접 가진 SVG·PNG도 가져올 수 있습니다.</p>
+      </div>
+      <div class="card">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" stroke-dasharray="4 3"/><rect x="7" y="9" width="5" height="4" rx="1"/><rect x="14" y="13" width="5" height="4" rx="1"/></svg>
+        <h3>컨테이너와 그룹</h3>
+        <p>VPC·Region·Subnet 프리셋 박스에 노드를 담으면 함께 움직입니다. 노드를 안팎으로 끌기만 하면 포함 여부가 바뀝니다.</p>
+      </div>
+      <div class="card">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4z"/><path d="M3 12l9 4 9-4"/><path d="M3 17l9 4 9-4"/></svg>
+        <h3>태그 필터</h3>
+        <p>흐름선에 태그를 달아 두면, 버튼 하나로 해당 태그의 흐름만 남기고 나머지를 숨깁니다. 한 장에 여러 시나리오를 담을 때 유용합니다.</p>
+      </div>
+      <div class="card">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 9V6a1 1 0 0 1 1-1h5l2 4"/><path d="M13 5h4l2 4"/></svg>
+        <h3>보드 탭</h3>
+        <p>여러 다이어그램을 탭으로 나눠 한 화면에서 관리합니다. 탭과 내용, 실행취소 기록까지 브라우저에 자동 저장됩니다.</p>
+      </div>
+      <div class="card">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v11l-5 5H5z"/><path d="M19 15h-5v5"/><path d="M8 9h8M8 13h4"/></svg>
+        <h3>스티커 메모</h3>
+        <p>캔버스 어디에나 색상 메모를 붙입니다. 폭을 조절하면 문구가 다시 정렬되고, 내보내기에도 함께 포함됩니다.</p>
+      </div>
+      <div class="card">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="M8 11l4 4 4-4"/><path d="M4 17v3h16v-3"/></svg>
+        <h3>네 가지 내보내기</h3>
+        <p>문서에는 PNG, 발표에는 애니메이션 GIF·WebM, 버전 관리와 공유에는 사람이 읽을 수 있는 YAML 파일을 씁니다.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <h2>1분이면 첫 다이어그램</h2>
+    <p class="sub">가입도 설치도 없습니다. 에디터를 열면 바로 그릴 수 있습니다.</p>
+    <ol class="steps">
+      <li><strong>도형 놓기</strong><span>왼쪽 위 도형 아이콘을 캔버스로 끌어다 놓습니다.</span></li>
+      <li><strong>선으로 잇기</strong><span>노드에 마우스를 올리면 나오는 초록 점을 다른 노드로 끕니다.</span></li>
+      <li><strong>이름 붙이기</strong><span>노드나 흐름선을 더블클릭하거나, 선택한 뒤 Enter를 누릅니다.</span></li>
+      <li><strong>저장·내보내기</strong><span>☰ 메뉴에서 YAML로 저장하거나 PNG·GIF로 내보냅니다.</span></li>
+    </ol>
+    <p class="cta" style="margin-top:28px"><a class="btn primary" href="index.html">지금 그려 보기</a></p>
+  </div>
+</section>
+
+<section id="keys">
+  <div class="wrap">
+    <h2>단축키</h2>
+    <p class="sub">macOS에서는 Ctrl 대신 ⌘를 씁니다.</p>
+    <div class="keys">
+      <table>
+        <caption>기본 동작 (변경 가능)</caption>
+        <tr><td>실행취소</td><td><kbd>Ctrl</kbd> <kbd>Z</kbd></td></tr>
+        <tr><td>다시실행</td><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd> / <kbd>Ctrl</kbd> <kbd>Y</kbd></td></tr>
+        <tr><td>선택 삭제</td><td><kbd>Delete</kbd> / <kbd>Backspace</kbd></td></tr>
+        <tr><td>곡선/직선 전환</td><td><kbd>Ctrl</kbd> <kbd>E</kbd></td></tr>
+        <tr><td>화면 맞춤</td><td><kbd>F</kbd></td></tr>
+        <tr><td>파일 저장</td><td><kbd>Ctrl</kbd> <kbd>S</kbd></td></tr>
+        <tr><td>파일 열기</td><td><kbd>Ctrl</kbd> <kbd>O</kbd></td></tr>
+        <tr><td>선택 해제</td><td><kbd>Esc</kbd></td></tr>
+      </table>
+      <table>
+        <caption>편집·이동 (고정)</caption>
+        <tr><td>이름·라벨 편집</td><td><kbd>Enter</kbd> / 더블클릭</td></tr>
+        <tr><td>복제</td><td><kbd>Ctrl</kbd> <kbd>D</kbd></td></tr>
+        <tr><td>복사 / 붙여넣기</td><td><kbd>Ctrl</kbd> <kbd>C</kbd> / <kbd>Ctrl</kbd> <kbd>V</kbd></td></tr>
+        <tr><td>여러 노드 선택</td><td><kbd>Shift</kbd> + 클릭</td></tr>
+        <tr><td>미세 이동 / 크게 이동</td><td><kbd>방향키</kbd> / <kbd>Shift</kbd> <kbd>방향키</kbd></td></tr>
+        <tr><td>수평·수직, 45°/90° 잠금</td><td><kbd>Shift</kbd> + 드래그</td></tr>
+        <tr><td>화면 이동</td><td><kbd>Space</kbd> + 드래그</td></tr>
+        <tr><td>확대/축소</td><td>마우스 휠</td></tr>
+      </table>
+    </div>
+    <p class="note">왼쪽 표의 단축키는 ☰ 메뉴 → 단축키 설정에서 원하는 키로 바꿀 수 있습니다.</p>
+  </div>
+</section>
+
+<section id="guide">
+  <div class="wrap">
+    <h2>사용 가이드</h2>
+    <p class="sub">에디터의 ☰ 메뉴 → 사용자 가이드에서 보는 것과 같은 내용입니다.</p>
+    <div class="guide">
+      <nav class="toc" aria-label="가이드 목차"><ol id="toc"></ol></nav>
+      <div class="gbody" id="gbody">
+        <noscript><p>가이드를 표시하려면 JavaScript가 필요합니다. <a href="https://github.com/sizzlei/flowcanvas/blob/main/GUIDE.md">GitHub에서 GUIDE.md 보기</a></p></noscript>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="share">
+  <div class="wrap">
+    <h2>저장과 공유</h2>
+    <p class="sub">FlowCanvas에는 서버가 없습니다. 그린 내용은 내 브라우저와 내가 저장한 파일에만 남습니다.</p>
+    <div class="two">
+      <div class="card">
+        <h3>내 브라우저에 자동 저장</h3>
+        <ul>
+          <li>변경할 때마다 모든 보드가 브라우저 <span class="mono">localStorage</span>에 저장되어, 다시 열면 그대로 복원됩니다.</li>
+          <li>가져온 아이콘과 단축키 설정도 같은 곳에 보관됩니다.</li>
+          <li>브라우저 데이터를 지우면 함께 사라지니, 남겨 둘 작업은 <strong>YAML 파일로 저장</strong>해 두세요.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>다른 사람과 공유</h3>
+        <ul>
+          <li><strong>편집용</strong>: ☰ 메뉴 → 저장으로 받은 <span class="mono">.yaml</span>을 전달하면, 상대가 열기로 새 탭에 불러옵니다.</li>
+          <li><strong>보기용</strong>: PNG 이미지나 애니메이션 GIF·WebM으로 내보냅니다.</li>
+          <li>YAML은 텍스트라서 Git에 커밋해 변경 이력을 남기기에도 좋습니다.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Confluence에서 쓰기</h3>
+        <ul>
+          <li>Confluence Cloud용 Forge 매크로가 레포에 함께 들어 있습니다.</li>
+          <li>페이지 본문에는 다이어그램 이미지가 보이고, 매크로를 편집하면 전체 에디터가 열립니다.</li>
+          <li>설치 방법은 <a href="https://github.com/sizzlei/flowcanvas/tree/main/confluence-forge" rel="noopener">confluence-forge 안내</a>를 참고하세요.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>직접 호스팅하기</h3>
+        <ul>
+          <li>빌드 과정이 없는 정적 사이트입니다. 레포를 받아 <span class="mono">index.html</span>을 열면 끝입니다.</li>
+          <li>사내 웹 서버나 GitHub Pages에 파일을 그대로 올려도 됩니다.</li>
+        </ul>
+        <pre>git clone https://github.com/sizzlei/flowcanvas.git
+open flowcanvas/index.html</pre>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>FlowCanvas · <a href="https://github.com/sizzlei/flowcanvas/blob/main/LICENSE" rel="noopener">MIT License</a> · <a href="https://github.com/sizzlei/flowcanvas" rel="noopener">GitHub</a> · <a href="https://github.com/sizzlei/flowcanvas/issues" rel="noopener">이슈·제안</a></p>
+    <p>AWS 아키텍처 아이콘은 Amazon Web Services의 자산입니다.</p>
+  </div>
+</footer>
+
+<script src="guide.js"></script>
+<script>
+/* 가이드 본문은 GUIDE.md → guide.js(window.FLOWCANVAS_GUIDE) 한 곳에서 가져와 렌더링합니다.
+   GUIDE.md를 고친 뒤 `node tools/build-guide.mjs`를 실행하면 앱 내 가이드와 이 페이지가 함께 갱신됩니다. */
+(function(){
+  "use strict";
+  var body=document.getElementById("gbody"),toc=document.getElementById("toc");
+  var md=window.FLOWCANVAS_GUIDE;
+  if(!md){
+    body.innerHTML='<p>가이드를 불러오지 못했습니다. <a href="https://github.com/sizzlei/flowcanvas/blob/main/GUIDE.md">GitHub에서 GUIDE.md 보기</a></p>';
+    return;
+  }
+  function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+  function inline(t){
+    return esc(t)
+      .replace(/`([^`]+)`/g,"<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g,"<strong>$1</strong>")
+      .replace(/\*([^*\s][^*]*)\*/g,"<em>$1</em>")
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" rel="noopener">$1</a>');
+  }
+  function listHtml(items){
+    if(!items.length)return "";
+    var tag=items[0].ol?"ol":"ul",h="<"+tag+">";
+    items.forEach(function(it){h+="<li>"+inline(it.text)+listHtml(it.kids)+"</li>";});
+    return h+"</"+tag+">";
+  }
+  function render(lines){
+    var html="",para=[],list=null,last=null;
+    function flushP(){if(para.length){html+="<p>"+inline(para.join(" "))+"</p>";para=[];}}
+    function flushL(){if(list){html+=listHtml(list);list=null;last=null;}}
+    lines.forEach(function(ln){
+      var m;
+      if(/^\s*$/.test(ln)){flushP();return;}
+      if(/^-{3,}\s*$/.test(ln.trim())){flushP();flushL();return;}
+      if((m=ln.match(/^(\s*)([-*]|\d+\.)\s+(.*)$/))){
+        flushP();
+        var item={text:m[3],ol:/\d/.test(m[2]),kids:[]};
+        if(m[1].length>=2&&list&&list.length){list[list.length-1].kids.push(item);}
+        else{if(!list)list=[];list.push(item);}
+        last=item;return;
+      }
+      if(/^\s{2,}\S/.test(ln)&&last){last.text+=" "+ln.trim();return;}
+      if(/^\s*>/.test(ln)){flushP();flushL();html+="<blockquote>"+inline(ln.replace(/^\s*>\s?/,""))+"</blockquote>";return;}
+      flushL();para.push(ln.trim());
+    });
+    flushP();flushL();
+    return html;
+  }
+
+  var sections=[],cur=null;
+  md.replace(/\r/g,"").split("\n").forEach(function(ln){
+    var m=ln.match(/^##\s+(.*)$/);
+    if(m){cur={title:m[1].trim(),lines:[]};sections.push(cur);}
+    else if(cur&&!/^#\s/.test(ln)){cur.lines.push(ln);}
+  });
+  sections=sections.filter(function(s){return s.title!=="목차";});
+
+  var out="",links="";
+  sections.forEach(function(s,i){
+    var id="guide-"+(i+1);
+    out+='<article id="'+id+'"><h3>'+inline(s.title)+"</h3>"+render(s.lines)+"</article>";
+    links+='<li><a href="#'+id+'">'+esc(s.title)+"</a></li>";
+  });
+  body.innerHTML=out;toc.innerHTML=links;
+
+  if("IntersectionObserver" in window){
+    var as=toc.querySelectorAll("a"),map={};
+    Array.prototype.forEach.call(as,function(a){map[a.getAttribute("href").slice(1)]=a;});
+    var io=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if(e.isIntersecting){
+          Array.prototype.forEach.call(as,function(a){a.classList.remove("on");});
+          map[e.target.id].classList.add("on");
+        }
+      });
+    },{rootMargin:"-80px 0px -65% 0px"});
+    Array.prototype.forEach.call(body.querySelectorAll("article"),function(el){io.observe(el);});
+  }
+})();
+</script>
+</body>
+</html>
